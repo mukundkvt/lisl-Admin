@@ -17,6 +17,12 @@ import getRoleDisplay from "@/components/WordShort";
 import { getNextPendingTab } from "@/utils/getNextPendingTab";
 import { useApprovalMutation } from "@/hooks/useApprovalStatus";
 
+const getBackendFileUrl = (filePath) => {
+  const baseUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
+  const normalizedPath = filePath?.replace(/^\/+/, "");
+  return baseUrl && normalizedPath ? `${baseUrl}/${normalizedPath}` : null;
+};
+
 const Signature = () => {
   const [token, setToken] = useState(null);
   const { id } = useParams();
@@ -133,23 +139,40 @@ const Signature = () => {
 
   const handleDownload = async (url, filename) => {
     try {
-      console.log(url);
+      if (!url) {
+        throw new Error("Download URL is unavailable.");
+      }
+
       const response = await fetch(url, {
         method: "GET",
         headers: {
-          Authorization: `Bearer ${localStorage.getItem("token")}`, // agar auth chaiye
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
         },
       });
 
-      const blob = await response.blob(); // file ko blob me convert karo
+      if (!response.ok) {
+        throw new Error(`PDF download failed (HTTP ${response.status}).`);
+      }
+
+      const blob = await response.blob();
+      if (
+        filename.toLowerCase().endsWith(".pdf") &&
+        (await blob.slice(0, 5).text()) !== "%PDF-"
+      ) {
+        throw new Error("Server did not return a valid PDF file.");
+      }
+
       const link = document.createElement("a");
-      link.href = window.URL.createObjectURL(blob);
+      const objectUrl = window.URL.createObjectURL(blob);
+      link.href = objectUrl;
       link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
       console.error("Download failed", error);
+      toast.error(error.message || "Failed to download PDF.");
     }
   };
 
@@ -477,7 +500,10 @@ const Signature = () => {
                 className="btn btn-outline-secondary fw-semibold px-3 py-2 rounded"
                 onClick={() =>
                   handleDownload(
-                    `${process.env.NEXT_PUBLIC_API_URL}/${usersById?.digitalSignature?.digitalSignatureContract?.signedPdf}`,
+                    getBackendFileUrl(
+                      usersById?.digitalSignature?.digitalSignatureContract
+                        ?.signedPdf,
+                    ),
                     "AOF.pdf",
                   )
                 }
@@ -507,7 +533,10 @@ const Signature = () => {
                 className="btn btn-outline-secondary fw-semibold px-3 py-2 rounded"
                 onClick={() =>
                   handleDownload(
-                    `${process.env.NEXT_PUBLIC_API_URL}/${usersById?.digitalSignature?.digitalSignatureContract?.AnnexureJ}`,
+                    getBackendFileUrl(
+                      usersById?.digitalSignature?.digitalSignatureContract
+                        ?.AnnexureJ,
+                    ),
                     "Annexure.pdf",
                   )
                 }
@@ -532,7 +561,9 @@ const Signature = () => {
               className="btn btn-dark fw-semibold px-3 py-2 rounded"
               onClick={() =>
                 handleDownload(
-                  `${process.env.NEXT_PUBLIC_API_URL}/${usersById?.digitalSignature?.aadhaarXML}`,
+                  getBackendFileUrl(
+                    usersById?.digitalSignature?.aadhaarXML,
+                  ),
                   "aadhaar.xml",
                 )
               }
